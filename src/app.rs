@@ -14724,8 +14724,14 @@ impl App {
                 // The drivers read the card when the first window opens, so
                 // the choice applies at the next start (crate::gpu::steer).
                 if self.settings.gpu != gpu {
-                    self.settings.gpu = gpu;
+                    self.settings.gpu = gpu.clone();
                     self.mark_settings_dirty();
+                    // Windows keeps a preference of its own, read when
+                    // Spotifast starts. A demo leaves it alone, as it leaves
+                    // the real settings.
+                    if cfg!(windows) && !self.offline {
+                        self.backend.send(Command::PreferGpu(gpu));
+                    }
                 }
             }
             Action::SetWinampTaskbar(visible) => {

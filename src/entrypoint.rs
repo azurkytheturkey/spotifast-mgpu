@@ -488,11 +488,13 @@ pub(crate) fn run() -> eframe::Result<()> {
     let mut settings = settings::Settings::load(&settings_file);
     // The OpenGL drivers learn which graphics card to draw on from the
     // environment when the first window opens, and MilkDrop's children
-    // inherit it, so the card chosen in Settings goes there first.
+    // inherit it, so the card chosen in Settings goes there first; Windows
+    // has its preference for Spotifast written again. A demo shows sample
+    // cards and points nothing anywhere.
     // SAFETY: no other thread touches the environment yet. The only one is
     // fastframe-instance's listener, which waits on its socket; the app's
     // threads, the emoji font search and the windows all start below.
-    let steered = unsafe { spotifast::gpu::steer(settings.gpu.as_deref()) };
+    let steered = guarded && unsafe { spotifast::gpu::steer(settings.gpu.as_deref()) };
     // An update an earlier run downloaded installs now, before anything
     // opens, when it installs on its own. The helper relaunches the new
     // version with this launch's link and options; it shows the window,
@@ -793,13 +795,17 @@ pub(crate) fn run() -> eframe::Result<()> {
     });
     // The first window could not open on the card chosen in Settings, and
     // the dialog said Spotifast goes back to the system's choice: the next
-    // start would set the card again and fail the same way. This is the UI
-    // thread, where fastframe-file will not wait for the disk, and nothing
-    // else runs now, so the write takes a thread of its own.
+    // start would set the card again and fail the same way, and on Windows
+    // so would its preference for Spotifast. This is the UI thread, where
+    // fastframe-file will not wait for the disk, and nothing else runs now,
+    // so the writes take a thread of their own.
     if result.is_err() && steered && !opened.get() {
-        let forgotten = std::thread::spawn(move || settings::Settings::forget_gpu(&settings_file))
-            .join()
-            .unwrap_or_else(|_| Err(std::io::Error::other("the thread panicked")));
+        let forgotten = std::thread::spawn(move || {
+            spotifast::gpu::prefer(None);
+            settings::Settings::forget_gpu(&settings_file)
+        })
+        .join()
+        .unwrap_or_else(|_| Err(std::io::Error::other("the thread panicked")));
         match forgotten {
             Ok(()) => log::warn!(
                 "the graphics card chosen in Settings could not open the window; the next start draws on the system's choice"

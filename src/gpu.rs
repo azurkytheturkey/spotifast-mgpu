@@ -2,30 +2,39 @@
 //!
 //! A computer can have more than one: a laptop's integrated GPU beside a
 //! discrete one, a desktop with two cards, an external GPU in a dock. OpenGL
-//! draws on the one the system picks unless the app asks for another, and on
-//! Linux the way to ask is the environment the drivers read when the first
-//! window opens. Mesa's `DRI_PRIME` names a card by its PCI address; NVIDIA's
-//! driver draws on its card for `__NV_PRIME_RENDER_OFFLOAD`, and GLX loads
-//! NVIDIA's library for `__GLX_VENDOR_LIBRARY_NAME`. They are the variables a
-//! desktop's "Launch using Discrete Graphics Card" sets.
-//!
+//! draws on the one the system picks unless the app asks for another.
 //! Settings → Appearance → Graphics card lists the discrete cards
-//! ([`discrete`]) and saves the one chosen ([`Gpu::id`]) as `gpu`. At the
-//! next start [`steer`] sets those variables for this process before anything
-//! reads them: the windows draw on that card, MilkDrop's child processes
-//! inherit them, and MilkDrop's picture without a window looks for the same
-//! card among the EGL devices ([`chosen_nodes`]).
+//! ([`discrete`]) and saves the one chosen ([`Gpu::id`]) as `gpu`, and the
+//! next start draws on it ([`steer`]). How to ask depends on the system.
 //!
-//! Nothing is listed or changed on other platforms. A Mac with Apple silicon
-//! has one GPU, and an Intel Mac switches between its two by itself. Windows
-//! picks the GPU for an OpenGL app from its own per-app graphics preference
-//! (Settings → System → Display → Graphics).
+//! On Linux it is the environment the drivers read when the first window
+//! opens. Mesa's `DRI_PRIME` names a card by its PCI address; NVIDIA's
+//! driver draws on its card for `__NV_PRIME_RENDER_OFFLOAD`, and GLX loads
+//! NVIDIA's library for `__GLX_VENDOR_LIBRARY_NAME`. They are the variables
+//! a desktop's "Launch using Discrete Graphics Card" sets. [`steer`] sets
+//! them for this process before anything reads them: the windows draw on
+//! that card, MilkDrop's child processes inherit them, and MilkDrop's
+//! picture without a window looks for the same card among the EGL devices
+//! ([`chosen_nodes`]).
+//!
+//! Windows keeps a graphics preference for each program, the one Settings
+//! → System → Display → Graphics shows, and applies it, to OpenGL as well,
+//! when the program starts; MilkDrop's children are the same program.
+//! Choosing a card writes it there at once ([`prefer`]), and [`steer`]
+//! writes it again at each start, for a copy that has moved.
+//!
+//! Nothing is listed or changed on a Mac: one with Apple silicon has one
+//! GPU, and an Intel one switches between its two by itself.
 
 #[cfg(target_os = "linux")]
 use std::path::{Path, PathBuf};
 
+#[cfg(any(windows, test))]
+mod adapters;
 #[cfg(target_os = "linux")]
 mod sysfs;
+#[cfg(windows)]
+mod windows;
 
 /// A discrete graphics card, as Settings lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,8 +47,9 @@ pub struct Gpu {
     pub name: String,
 }
 
-/// Whether Spotifast can choose its graphics card here: only on Linux.
-pub const CHOOSABLE: bool = cfg!(target_os = "linux");
+/// Whether Spotifast can choose its graphics card here: on Linux and
+/// Windows.
+pub const CHOOSABLE: bool = cfg!(any(target_os = "linux", windows));
 
 /// The discrete graphics cards in this computer, in PCI order, with their
 /// names. It reads files, the PCI database among them, so it runs off the
@@ -49,8 +59,16 @@ pub fn discrete() -> Vec<Gpu> {
     sysfs::discrete(Path::new("/"))
 }
 
-/// None here: only Linux lets Spotifast choose ([`CHOOSABLE`]).
-#[cfg(not(target_os = "linux"))]
+/// The discrete graphics cards Windows reports, in PCI order, with their
+/// drivers' names, one for each set of hardware ids. It asks Windows' kernel
+/// about each adapter, so it runs off the UI thread.
+#[cfg(windows)]
+pub fn discrete() -> Vec<Gpu> {
+    adapters::discrete(&windows::adapters())
+}
+
+/// None here: a Mac chooses for itself ([`CHOOSABLE`]).
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn discrete() -> Vec<Gpu> {
     Vec::new()
 }
@@ -97,16 +115,43 @@ pub unsafe fn steer(choice: Option<&str>) -> bool {
     true
 }
 
-/// Leaves the environment alone: only Linux lets Spotifast choose
-/// ([`CHOOSABLE`]).
+/// Writes Windows' graphics preference for Spotifast again for the card
+/// `choice` names, and returns whether it names the card. It writes again at
+/// each start so a portable copy that moved, which Windows knows by its
+/// path, keeps the card. `None` leaves the preference as it is: it may be
+/// the listener's own, set in Windows' Settings.
 ///
 /// # Safety
 ///
 /// None needed here; the Linux version changes the environment, so callers
 /// keep to its rule on every platform.
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub unsafe fn steer(choice: Option<&str>) -> bool {
+    choice.is_some() && windows::prefer(choice)
+}
+
+/// Leaves everything alone: a Mac chooses for itself ([`CHOOSABLE`]).
+///
+/// # Safety
+///
+/// None needed here; the Linux version changes the environment, so callers
+/// keep to its rule on every platform.
+#[cfg(not(any(target_os = "linux", windows)))]
 pub unsafe fn steer(_choice: Option<&str>) -> bool {
     false
+}
+
+/// Keeps the choice made in Settings where the system remembers a program's
+/// graphics card itself: on Windows, the preference Windows keeps for
+/// Spotifast, which names the card, or for `None` lets Windows decide again.
+/// Windows reads it when Spotifast next starts. Elsewhere the next start's
+/// [`steer`] applies the choice, and this does nothing. It may wait for the
+/// registry, so it runs off the UI thread.
+pub fn prefer(choice: Option<&str>) {
+    #[cfg(windows)]
+    windows::prefer(choice);
+    #[cfg(not(windows))]
+    let _ = choice;
 }
 
 /// The device files, such as `/dev/dri/renderD129`, of the card the

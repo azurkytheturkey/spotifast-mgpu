@@ -19,28 +19,37 @@ MilkDrop frame-rate setting applies to its separate visualizer window.
 
 ## Choose the graphics card {#graphics-card}
 
-On Linux, **Settings → Appearance → Graphics card** lists the discrete
-graphics cards in your computer: a laptop's NVIDIA or AMD card beside its
-integrated graphics, the cards in a desktop, an external GPU in a dock.
-Choose one and Spotifast draws its windows and MilkDrop on it from the next
-time it starts: quit it from the tray or with Ctrl+Q, then open it again.
-**System default** leaves the choice to your system, which on a laptop
-usually means its integrated graphics, the ones that use the least power.
-The row names the card drawing now.
+On Linux and Windows, **Settings → Appearance → Graphics card** lists the
+discrete graphics cards in your computer: a laptop's NVIDIA or AMD card
+beside its integrated graphics, the cards in a desktop, an external GPU in a
+dock. Choose one and Spotifast draws its windows and MilkDrop on it from the
+next time it starts: quit it from the tray or with Ctrl+Q, then open it
+again. **System default** leaves the choice to your system, which on a
+laptop usually means its integrated graphics, the ones that use the least
+power. The row names the card drawing now. A card that is unplugged stays
+listed as not connected, and Spotifast draws on the system's choice until it
+is back or you choose another. If the chosen card cannot open the window,
+Spotifast says so and draws on the system's choice from the next start.
 
-Spotifast asks for the card the way a desktop's "Launch using Discrete
-Graphics Card" does: with Mesa's `DRI_PRIME` and the card's PCI address, or
-with NVIDIA's PRIME render offload for a card on NVIDIA's own driver, which
-then picks among several NVIDIA cards by itself. A card chosen in Settings
-replaces a `DRI_PRIME` or offload variable set for every program. A card
-that is unplugged stays listed as not connected, and Spotifast draws on the
-system's choice until it is back or you choose another. If the chosen card
-cannot open the window, Spotifast says so and draws on the system's choice
-from the next start.
+On Linux, Spotifast asks for the card the way a desktop's "Launch using
+Discrete Graphics Card" does: with Mesa's `DRI_PRIME` and the card's PCI
+address, or with NVIDIA's PRIME render offload for a card on NVIDIA's own
+driver, which then picks among several NVIDIA cards by itself. A card chosen
+in Settings replaces a `DRI_PRIME` or offload variable set for every
+program.
 
-On macOS and Windows the system chooses. A Mac with Apple silicon has one
-GPU, and an Intel Mac switches between its two by itself. Windows sets the
-GPU for each app under **Settings → System → Display → Graphics**.
+On Windows, Spotifast keeps the choice in Windows' own graphics preference
+for Spotifast, the one **Settings → System → Display → Graphics** shows, and
+Windows applies it when Spotifast starts. A laptop's one switchable card is
+**High performance** there, which Windows 10 and 11 both understand. Any
+other card is a **Specific GPU**, which only Windows 11 offers: Windows 10
+leaves that choice to itself. Windows tells cards apart only by their model
+and maker, so two identical cards are one choice. Spotifast writes the
+preference again each time it starts while a card is chosen, and choosing
+**System default** sets it back to **Let Windows decide**.
+
+On a Mac the system chooses: one with Apple silicon has one GPU, and an
+Intel Mac switches between its two by itself.
 
 ## API rate limits
 

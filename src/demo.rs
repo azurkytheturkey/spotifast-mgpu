@@ -7660,7 +7660,7 @@ mod tests {
     /// Settings lists the discrete graphics cards after System default and
     /// names the card drawing now; a choice waits for the next start and
     /// says so, and a saved card that is gone stays listed.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     #[test]
     fn the_graphics_card_chosen_in_settings_waits_for_the_next_start() {
         let (ctx, mut app) = accessible_app("graphics-card");
@@ -7731,9 +7731,9 @@ mod tests {
         app.backend.shutdown();
     }
 
-    /// Only Linux lets Spotifast choose its graphics card, so Settings
-    /// offers none elsewhere, whatever cards a list might hold.
-    #[cfg(not(target_os = "linux"))]
+    /// A Mac chooses its graphics card for itself, so Settings offers none
+    /// there, whatever cards a list might hold.
+    #[cfg(target_os = "macos")]
     #[test]
     fn settings_offers_no_graphics_card_where_the_system_chooses() {
         let (ctx, mut app) = accessible_app("graphics-card-elsewhere");

@@ -409,7 +409,7 @@ main fields are:
 | `winamp_window` | `false` | The window is the Winamp mini player |
 | `winamp_show_taskbar` | `true` | Windows since 0.8.0, and Linux X11 sessions: show the Winamp window's taskbar button; the main window always keeps its button. Wayland and macOS ignore it |
 | `custom_titlebar` | `false` | Windows and Linux: draw Spotifast's own title bar and window buttons instead of the desktop's |
-| `gpu` | absent | Linux only: the graphics card Spotifast and MilkDrop draw on, as **Settings → Appearance → Graphics card** saves it: the card's PCI vendor and device ids and its address, such as `10de:2520@0000:01:00.0`. Absent leaves the choice to the system. Read at start: a card that moved to another slot is found by its ids unless another card has the same ones, and a card that is not there is ignored. Taken out again when the card cannot open the first window. See [Choose the graphics card](/make-it-even-faster/#graphics-card) |
+| `gpu` | absent | Linux and Windows: the graphics card Spotifast and MilkDrop draw on, as **Settings → Appearance → Graphics card** saves it: the card's PCI vendor and device ids and its address, such as `10de:2520@0000:01:00.0`. Absent leaves the choice to the system. Read at start: a card that moved to another slot is found by its ids unless another card has the same ones, and a card that is not there is ignored. Taken out again when the card cannot open the first window. On Windows the choice also lives in Windows' graphics preference for Spotifast, under `HKEY_CURRENT_USER\Software\Microsoft\DirectX\UserGpuPreferences`. See [Choose the graphics card](/make-it-even-faster/#graphics-card) |
 | `skin` | `Spotifast Wide` | File or folder name in the skins folder, or `Spotifast Tall` or `Spotifast Wide`; blank uses the built-in Winamp skin |
 | `random_skin` | `false` | Since 0.11.0: pick a different skin (built-in or installed) each time the mini player opens; `skin` holds the one picked |
 | `skin_scale` | by display | Screen pixels per skin pixel, 1 to 4 |
@@ -507,7 +507,8 @@ banner suggesting it when Spotify slows the shared sign-in down. `audio-key-bann
 whose audio key Spotify refused. `audio-outputs` opens the device picker with sample audio
 outputs to choose from, as Spotifast's own output lists them.
 Every demo lists two sample graphics cards under **Settings → Appearance →
-Graphics card** on Linux. `settings-graphics-card` filters Settings down to
+Graphics card** on Linux and Windows, and changes no system preference.
+`settings-graphics-card` filters Settings down to
 that row, and `graphics-card-chosen` chooses the first card, for the row
 that waits for the next start.
 `signed-out` and `connecting` show the sign-in card, with the steps for

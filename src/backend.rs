@@ -770,6 +770,9 @@ pub enum Command {
     ListOutputDevices,
     /// Read this computer's discrete graphics cards, off the UI thread.
     ListGpus,
+    /// Keep the graphics card chosen in Settings where the system keeps one
+    /// for each program (Windows), off the UI thread: it writes the registry.
+    PreferGpu(Option<String>),
     ProxyRestored {
         lease: CredentialLease,
         result: Result<crate::credentials::Loaded, crate::credentials::Error>,
@@ -2386,12 +2389,16 @@ impl Worker {
                 Command::ListGpus => {
                     let events = self.events.clone();
                     let waker = self.waker.clone();
-                    // It reads sysfs and the PCI ID list; nothing is opened,
-                    // so no sleeping card wakes.
+                    // It reads sysfs and the PCI ID list on Linux, and asks
+                    // Windows' kernel on Windows; nothing is opened on any
+                    // card, so no sleeping one wakes.
                     tokio::task::spawn_blocking(move || {
                         let _ = events.send(Event::Gpus(crate::gpu::discrete()));
                         waker.wake();
                     });
+                }
+                Command::PreferGpu(gpu) => {
+                    tokio::task::spawn_blocking(move || crate::gpu::prefer(gpu.as_deref()));
                 }
                 Command::Autostart(request) => {
                     let events = self.events.clone();
