@@ -768,6 +768,8 @@ pub enum Command {
     Autostart(AutostartRequest),
     /// Read the names of this computer's audio outputs, off the UI thread.
     ListOutputDevices,
+    /// Read this computer's discrete graphics cards, off the UI thread.
+    ListGpus,
     ProxyRestored {
         lease: CredentialLease,
         result: Result<crate::credentials::Loaded, crate::credentials::Error>,
@@ -1084,6 +1086,8 @@ pub enum Event {
     Receivers(Vec<crate::zeroconf::Receiver>),
     /// This computer's audio outputs, for the device picker.
     OutputDevices(Result<Vec<fastframe_audio::DeviceInfo>, String>),
+    /// This computer's discrete graphics cards, for Settings.
+    Gpus(Vec<crate::gpu::Gpu>),
     /// Local playback opened on the device an older build saved by `name`,
     /// whose `id` the setting holds from now on.
     AudioDeviceFound {
@@ -2376,6 +2380,16 @@ impl Worker {
                         let devices =
                             fastframe_audio::output_devices().map_err(|error| error.to_string());
                         let _ = events.send(Event::OutputDevices(devices));
+                        waker.wake();
+                    });
+                }
+                Command::ListGpus => {
+                    let events = self.events.clone();
+                    let waker = self.waker.clone();
+                    // It reads sysfs and the PCI ID list; nothing is opened,
+                    // so no sleeping card wakes.
+                    tokio::task::spawn_blocking(move || {
+                        let _ = events.send(Event::Gpus(crate::gpu::discrete()));
                         waker.wake();
                     });
                 }

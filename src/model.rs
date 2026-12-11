@@ -1463,6 +1463,11 @@ pub enum Action {
     SetWinampTaskbar(bool),
     /// Windows: draw Spotifast's own title bar instead of the standard one.
     SetCustomTitlebar(bool),
+    /// List this computer's discrete graphics cards for Settings.
+    ListGpus,
+    /// Draw on this graphics card from the next start, by the id
+    /// `crate::gpu::discrete` gives it; `None` is the system's choice.
+    SetGpu(Option<String>),
     OpenSkinsFolder,
     /// Pick the folder a playlist's local files play from.
     ChooseLocalFilesFolder,

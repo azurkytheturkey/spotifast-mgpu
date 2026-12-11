@@ -619,6 +619,15 @@ pub struct App {
     pub devices_loading: bool,
     /// This computer's audio outputs, listed when the device picker asks.
     pub output_devices: Loadable<Vec<fastframe_audio::DeviceInfo>>,
+    /// The discrete graphics cards Settings offers, listed the first time
+    /// Settings shows where the card can be chosen (`crate::gpu`).
+    pub gpus: Loadable<Vec<crate::gpu::Gpu>>,
+    /// The card chosen in Settings when this run started, which is the one
+    /// it draws on: another choice since then applies at the next start.
+    pub gpu_at_start: Option<String>,
+    /// The renderer OpenGL names for the window, so Settings can say which
+    /// card draws.
+    pub renderer: Option<String>,
     devices_fetched_at: Option<Instant>,
     /// The last device list read failed. A Soloist that just signed in is
     /// then looked for at the usual pace, not once a second, so a failing
@@ -1234,6 +1243,7 @@ fn link_recording(
 impl App {
     pub fn new(waker: &Waker, dirs: AppDirs, mut settings: Settings, options: AppOptions) -> Self {
         let milkdrop_backdrop = settings.lyrics_milkdrop;
+        let gpu_at_start = settings.gpu.clone();
         // The legacy password file has no endpoint of its own. Keep the old
         // settings beside it until migration binds that password in the store.
         settings.proxy_password_legacy |= dirs.proxy_secret_file().try_exists().unwrap_or(true);
@@ -1424,6 +1434,9 @@ impl App {
             activating_play: false,
             devices_loading: false,
             output_devices: Loadable::NotLoaded,
+            gpus: Loadable::NotLoaded,
+            gpu_at_start,
+            renderer: None,
             devices_fetched_at: None,
             devices_failed: false,
             devices_failure: None,
@@ -3153,6 +3166,7 @@ impl App {
                         }
                     };
                 }
+                Event::Gpus(gpus) => self.gpus = Loadable::Loaded(gpus),
                 Event::ReceiversProgress(updates) => {
                     if let Some(receivers) = updates.take() {
                         crate::zeroconf::merge_discovered(&mut self.receivers, receivers);
@@ -14695,6 +14709,23 @@ impl App {
                         self.switch_intent = true;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
+                }
+            }
+            Action::ListGpus => {
+                // The list stays as it is while a new one is read.
+                if !self.gpus.is_loading() {
+                    if self.gpus.get().is_none() {
+                        self.gpus = Loadable::Loading;
+                    }
+                    self.backend.send(Command::ListGpus);
+                }
+            }
+            Action::SetGpu(gpu) => {
+                // The drivers read the card when the first window opens, so
+                // the choice applies at the next start (crate::gpu::steer).
+                if self.settings.gpu != gpu {
+                    self.settings.gpu = gpu;
+                    self.mark_settings_dirty();
                 }
             }
             Action::SetWinampTaskbar(visible) => {

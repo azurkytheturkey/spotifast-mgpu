@@ -17,6 +17,31 @@ player bar and mini player visualizers draw at the **Frame rate** chosen in
 Settings > Appearance, 60 by default; a lower rate uses less power. The
 MilkDrop frame-rate setting applies to its separate visualizer window.
 
+## Choose the graphics card {#graphics-card}
+
+On Linux, **Settings → Appearance → Graphics card** lists the discrete
+graphics cards in your computer: a laptop's NVIDIA or AMD card beside its
+integrated graphics, the cards in a desktop, an external GPU in a dock.
+Choose one and Spotifast draws its windows and MilkDrop on it from the next
+time it starts: quit it from the tray or with Ctrl+Q, then open it again.
+**System default** leaves the choice to your system, which on a laptop
+usually means its integrated graphics, the ones that use the least power.
+The row names the card drawing now.
+
+Spotifast asks for the card the way a desktop's "Launch using Discrete
+Graphics Card" does: with Mesa's `DRI_PRIME` and the card's PCI address, or
+with NVIDIA's PRIME render offload for a card on NVIDIA's own driver, which
+then picks among several NVIDIA cards by itself. A card chosen in Settings
+replaces a `DRI_PRIME` or offload variable set for every program. A card
+that is unplugged stays listed as not connected, and Spotifast draws on the
+system's choice until it is back or you choose another. If the chosen card
+cannot open the window, Spotifast says so and draws on the system's choice
+from the next start.
+
+On macOS and Windows the system chooses. A Mac with Apple silicon has one
+GPU, and an Intel Mac switches between its two by itself. Windows sets the
+GPU for each app under **Settings → System → Display → Graphics**.
+
 ## API rate limits
 
 If you got here from "Spotify is being slow on the shared sign-in", the short

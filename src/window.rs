@@ -37,6 +37,28 @@ pub fn no_window_dialog(
     }
 }
 
+/// The dialog for a first window that could not open on the graphics card
+/// chosen in Settings (`crate::gpu::steer`). Spotifast forgets that card as
+/// it quits, so opening it again draws on the system's choice, and there is
+/// no page to read: the dialog only closes.
+pub fn chosen_card_dialog(
+    locale: crate::i18n::Locale,
+    trouble: &fastframe_graphics::Trouble<'_>,
+) -> fastframe_graphics::Dialog {
+    use crate::i18n::gettext;
+    fastframe_graphics::Dialog {
+        title: gettext(locale, "Spotifast cannot open its window").into_owned(),
+        body: gettext(
+            locale,
+            "The graphics card chosen in Settings could not draw Spotifast's window. Open Spotifast again to draw on the system's default card.",
+        )
+        .into_owned(),
+        link: None,
+        close_label: gettext(locale, "Close").into_owned(),
+        ..fastframe_graphics::Dialog::english(trouble)
+    }
+}
+
 /// The dialog's explanation for `cause`, or `None` for a cause fastframe
 /// added later, which keeps fastframe's English.
 fn no_window_body(
@@ -265,6 +287,25 @@ mod tests {
             (x64.open_label.as_str(), x64.close_label.as_str()),
             ("Open page", "Close")
         );
+    }
+
+    #[test]
+    fn a_card_that_cannot_draw_says_so_and_offers_no_page() {
+        use fastframe_graphics::{Cause, Trouble};
+        let dialog = chosen_card_dialog(
+            crate::i18n::Locale::English,
+            &Trouble::new(
+                "Spotifast",
+                Cause::NoGraphicsDriver,
+                "no glutin configs",
+                Some(DOWNLOAD_PAGE),
+            ),
+        );
+        assert_eq!(dialog.title, "Spotifast cannot open its window");
+        assert!(dialog.body.contains("graphics card chosen in Settings"));
+        assert!(dialog.body.contains("system's default card"));
+        assert_eq!(dialog.link, None, "only a close button");
+        assert_eq!(dialog.close_label, "Close");
     }
 
     #[test]

@@ -401,6 +401,11 @@ pub struct Settings {
     /// Windows and Linux: draw Spotifast's own title bar and window buttons
     /// instead of the desktop frame.
     pub custom_titlebar: bool,
+    /// Linux: the graphics card the windows and MilkDrop draw on, by the id
+    /// `crate::gpu::discrete` lists it with, or `None` for the system's
+    /// choice. Read once at start, by `crate::gpu::steer`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu: Option<String>,
     /// Skin file or folder name. `None` selects the built-in skin.
     pub skin: Option<String>,
     /// Pick a different skin each time the mini player opens; `skin` holds
@@ -560,6 +565,7 @@ impl Default for Settings {
             winamp_window: false,
             winamp_show_taskbar: true,
             custom_titlebar: false,
+            gpu: None,
             // New installs open the mini player in our own wide skin; a file
             // that says null keeps the classic one it chose.
             skin: Some(crate::skin::WIDE.into()),
@@ -725,6 +731,26 @@ impl Settings {
         if let Err(error) = fastframe_file::write(path, text) {
             log::warn!("unable to save settings to {}: {error}", path.display());
         }
+    }
+
+    /// Takes the graphics card out of the settings file and leaves every
+    /// other field as the file has it, a legacy proxy password included, so
+    /// the next start draws on the system's choice: the window could not
+    /// open on the card chosen (`crate::gpu::steer`). It waits for the disk.
+    pub fn forget_gpu(path: &Path) -> std::io::Result<()> {
+        let text = std::fs::read_to_string(path)?;
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        let mut file: serde_json::Value =
+            serde_json::from_str(text).map_err(std::io::Error::other)?;
+        let removed = file
+            .as_object_mut()
+            .and_then(|fields| fields.remove("gpu"))
+            .is_some();
+        if !removed {
+            return Ok(());
+        }
+        let text = serde_json::to_string_pretty(&file).map_err(std::io::Error::other)?;
+        fastframe_file::write(path, text)
     }
 
     pub fn remember_search(&mut self, query: &str) {
@@ -1575,6 +1601,53 @@ mod tests {
         let json = serde_json::to_string(&settings).unwrap();
         let restored: Settings = serde_json::from_str(&json).unwrap();
         assert!(restored.middle_click_autoscroll);
+    }
+
+    #[test]
+    fn the_graphics_card_is_the_systems_until_chosen_and_round_trips() {
+        let settings: Settings = serde_json::from_str("{}").unwrap();
+        assert_eq!(settings.gpu, None);
+        let json = serde_json::to_string(&Settings::default()).unwrap();
+        assert!(!json.contains("\"gpu\""), "absent until chosen");
+        let settings = Settings {
+            gpu: Some("10de:2520@0000:01:00.0".into()),
+            ..Settings::default()
+        };
+        let json = serde_json::to_string(&settings).unwrap();
+        let restored: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.gpu.as_deref(), Some("10de:2520@0000:01:00.0"));
+    }
+
+    /// A card that cannot open the first window is taken out of the file,
+    /// and only it: a legacy proxy password, which only the file holds until
+    /// it moves to the credential store, and a field a newer version wrote
+    /// stay as they were.
+    #[test]
+    fn a_graphics_card_that_cannot_draw_is_forgotten_and_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("spotifast-forget-gpu-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("settings.json");
+        std::fs::write(
+            &path,
+            "\u{feff}{\"volume\":12345,\"gpu\":\"10de:2520@0000:01:00.0\",\"proxy_mode\":\"http\",\"proxy_host\":\"proxy.example\",\"proxy_port\":\"8080\",\"proxy_password\":\"legacy\",\"from_a_newer_version\":[1,2]}",
+        )
+        .unwrap();
+        Settings::forget_gpu(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let file: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let settings = Settings::load(&path);
+        // Nothing to forget leaves the file alone.
+        Settings::forget_gpu(&path).unwrap();
+        let again = std::fs::read_to_string(&path).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(file.get("gpu"), None);
+        assert_eq!(file["proxy_password"], "legacy");
+        assert_eq!(file["from_a_newer_version"], serde_json::json!([1, 2]));
+        assert_eq!(settings.gpu, None);
+        assert_eq!(settings.volume, 12345);
+        assert_eq!(settings.proxy_host, "proxy.example");
+        assert!(settings.proxy_password_legacy);
+        assert_eq!(again, text);
     }
 
     #[test]

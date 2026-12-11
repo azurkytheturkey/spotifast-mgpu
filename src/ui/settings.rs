@@ -1206,6 +1206,18 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let show_custom_titlebar = cfg!(target_os = "linux") || app.windows_controls_visible();
     let player_bar_vis = gettext(locale, "Player bar visualizer");
     let player_bar_vis_click = gettext(locale, "Click player bar to change visualizer");
+    let graphics_card = gettext(locale, "Graphics card");
+    // Listed once, off the UI thread, where the card can be chosen. The row
+    // waits for the list, and shows while there is a card to choose or a
+    // choice to undo.
+    if crate::gpu::CHOOSABLE && matches!(app.gpus, crate::model::Loadable::NotLoaded) {
+        app.actions.push(Action::ListGpus);
+    }
+    let show_graphics_card = crate::gpu::CHOOSABLE
+        && app
+            .gpus
+            .get()
+            .is_some_and(|gpus| !gpus.is_empty() || app.settings.gpu.is_some());
     // Follow system's own light and dark palettes. Omarchy's palette already
     // follows the desktop, so they are offered only without it.
     let show_pair = app.settings.custom_theme.is_none()
@@ -1321,6 +1333,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         ),
         pair_row(fastframe_theme::Base::Light),
         pair_row(fastframe_theme::Base::Dark),
+        RowText::new(graphics_card.clone(), graphics_card_detail(app)).when(show_graphics_card),
     ];
     for index in [8, 9, 10] {
         appearance_rows[index].available &= visualizers;
@@ -1658,6 +1671,14 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
                     },
                 );
             }
+            filtered_row(
+                ui,
+                &palette,
+                &needle,
+                &appearance,
+                &appearance_rows[13],
+                |ui| graphics_card_picker(app, ui, &graphics_card),
+            );
         });
     }
 
@@ -2794,6 +2815,83 @@ fn language_picker(app: &mut App, ui: &mut egui::Ui) {
         let mut info =
             egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), name.as_ref());
         info.current_text_value = Some(selected.to_string());
+        info
+    });
+}
+
+/// What the graphics card row says: the card drawing now, as OpenGL names
+/// it, and that a new choice waits for the next start.
+fn graphics_card_detail(app: &App) -> String {
+    let locale = app.locale;
+    if app.settings.gpu != app.gpu_at_start {
+        return gettext(locale, "Quit and reopen Spotifast to switch GPUs.").into_owned();
+    }
+    let renderer = app
+        .renderer
+        .as_deref()
+        .map(crate::gpu::renderer_name)
+        .filter(|renderer| !renderer.is_empty());
+    match renderer {
+        Some(renderer) => gettext(
+            locale,
+            // Translators: {renderer} names a graphics card, such as NVIDIA
+            // GeForce RTX 3060 Laptop GPU.
+            "The GPU drawing now: {renderer}. A new choice applies the next time Spotifast starts.",
+        )
+        .replace("{renderer}", renderer),
+        None => gettext(
+            locale,
+            "Which GPU draws Spotifast and MilkDrop. A new choice applies the next time Spotifast starts.",
+        )
+        .into_owned(),
+    }
+}
+
+/// The graphics card to draw with from the next start: the system's choice
+/// or one of the discrete cards [`crate::gpu::discrete`] lists. A saved card
+/// that is not connected now stays listed, so the choice shows and can be
+/// changed.
+fn graphics_card_picker(app: &mut App, ui: &mut egui::Ui, name: &str) {
+    let locale = app.locale;
+    let current = app.settings.gpu.clone();
+    let listed = app.gpus.get().map_or(&[][..], Vec::as_slice);
+    let mut choices: Vec<(Option<String>, String)> =
+        vec![(None, gettext(locale, "System default").into_owned())];
+    choices.extend(
+        listed
+            .iter()
+            .map(|gpu| (Some(gpu.id.clone()), gpu.name.clone())),
+    );
+    if let Some(saved) = current
+        .as_deref()
+        .filter(|saved| !listed.iter().any(|gpu| gpu.id == *saved))
+    {
+        choices.push((
+            Some(saved.to_owned()),
+            // Translators: {card} names a graphics card that is unplugged or
+            // gone, such as NVIDIA GPU at 01:00.0.
+            gettext(locale, "{card}, not connected")
+                .replace("{card}", &crate::gpu::absent_name(saved)),
+        ));
+    }
+    let selected = choices
+        .iter()
+        .find(|(choice, _)| *choice == current)
+        .map(|(_, label)| label.clone())
+        .unwrap_or_default();
+    let response = egui::ComboBox::from_id_salt("graphics_card")
+        .selected_text(selected.as_str())
+        .width(200.0_f32.min(ui.available_width()))
+        .show_ui(ui, |ui| {
+            for (choice, label) in choices {
+                if ui.selectable_label(choice == current, label).clicked() && choice != current {
+                    app.actions.push(Action::SetGpu(choice));
+                }
+            }
+        });
+    response.response.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::ComboBox, ui.is_enabled(), name);
+        info.current_text_value = Some(selected.clone());
         info
     });
 }

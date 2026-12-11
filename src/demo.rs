@@ -346,6 +346,10 @@ pub fn populate(app: &mut App) {
     app.offline = true;
     // A demo never reads the real login registration; it shows it off.
     app.autostart = Some(fastframe_autostart::State::Off);
+    // Nor the real graphics cards: a laptop's NVIDIA card and an AMD card in
+    // a dock, with the laptop's Intel graphics drawing.
+    app.gpus = Loadable::Loaded(demo_gpus());
+    app.renderer = Some("Mesa Intel(R) Graphics (RPL-P)".into());
     app.auth = AuthStatus::Connected {
         username: "demo".into(),
     };
@@ -815,6 +819,27 @@ fn demo_outputs() -> Vec<fastframe_audio::DeviceInfo> {
         )),
         name: name.into(),
         is_default: index == 0,
+    })
+    .collect()
+}
+
+/// The discrete cards Settings offers in a demo, as `crate::gpu::discrete`
+/// names them on Linux.
+fn demo_gpus() -> Vec<crate::gpu::Gpu> {
+    [
+        (
+            "10de:2860@0000:01:00.0",
+            "NVIDIA GeForce RTX 4070 Laptop GPU",
+        ),
+        (
+            "1002:7480@0000:3c:00.0",
+            "AMD Radeon RX 7700S/7600/7600S/7600M XT/PRO W7600",
+        ),
+    ]
+    .into_iter()
+    .map(|(id, name)| crate::gpu::Gpu {
+        id: id.into(),
+        name: name.into(),
     })
     .collect()
 }
@@ -1524,6 +1549,14 @@ pub fn apply_flags(app: &mut App, page: Option<&str>, show: Option<&str>) {
             "audio-outputs" => {
                 app.show_devices = true;
                 app.output_devices = Loadable::Loaded(demo_outputs());
+            }
+            // Settings with a graphics card chosen that the next start
+            // draws on.
+            "graphics-card-chosen" => {
+                app.settings.gpu = demo_gpus().first().map(|gpu| gpu.id.clone());
+            }
+            "settings-graphics-card" => {
+                app.winamp.demo_settings_filter = Some("Graphics card".into());
             }
             "sonos-idle" => sonos_devices(app, false),
             "sonos-active" => sonos_devices(app, true),
@@ -7622,6 +7655,107 @@ mod tests {
             painted.iter().all(|(text, _)| text != "Light mode theme"),
             "a fixed theme has no light and dark themes"
         );
+    }
+
+    /// Settings lists the discrete graphics cards after System default and
+    /// names the card drawing now; a choice waits for the next start and
+    /// says so, and a saved card that is gone stays listed.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_graphics_card_chosen_in_settings_waits_for_the_next_start() {
+        let (ctx, mut app) = accessible_app("graphics-card");
+        app.open(Page::Settings);
+        ctx.data_mut(|data| {
+            data.insert_temp(
+                egui::Id::unique("settings-filter"),
+                "Graphics card".to_string(),
+            )
+        });
+        for _ in 0..3 {
+            view_frame(&ctx, &mut app, vec![], App::frame_ui);
+        }
+        let painted = view_frame(&ctx, &mut app, vec![], App::frame_ui);
+        assert!(
+            painted
+                .iter()
+                .any(|(text, _)| text.starts_with("The GPU drawing now: Mesa Intel(R) Graphics.")),
+            "the renderer without its driver details"
+        );
+        let picker = sidebar_text(&painted, "System default").center();
+        view_frame(
+            &ctx,
+            &mut app,
+            pointer_click(picker, egui::PointerButton::Primary),
+            App::frame_ui,
+        );
+        let painted = view_frame(&ctx, &mut app, vec![], App::frame_ui);
+        let entry_y = |name: &str| {
+            painted
+                .iter()
+                .filter(|(text, rect)| text == name && rect.center().y > picker.y)
+                .map(|(_, rect)| rect.center().y)
+                .next()
+                .expect("graphics card menu entry")
+        };
+        let nvidia = "NVIDIA GeForce RTX 4070 Laptop GPU";
+        let amd = "AMD Radeon RX 7700S/7600/7600S/7600M XT/PRO W7600";
+        assert!(entry_y("System default") < entry_y(nvidia));
+        assert!(entry_y(nvidia) < entry_y(amd));
+        let nvidia_entry = sidebar_text(&painted, nvidia).center();
+        view_frame(
+            &ctx,
+            &mut app,
+            pointer_click(nvidia_entry, egui::PointerButton::Primary),
+            App::frame_ui,
+        );
+        assert_eq!(app.settings.gpu.as_deref(), Some("10de:2860@0000:01:00.0"));
+        assert_eq!(app.gpu_at_start, None, "this run draws where it started");
+        let painted = view_frame(&ctx, &mut app, vec![], App::frame_ui);
+        sidebar_text(&painted, "Quit and reopen Spotifast to switch GPUs.");
+        let tree = accessible_frame(&ctx, &mut app, vec![]);
+        let id = accessible_node(&tree, "Graphics card", egui::accesskit::Role::ComboBox);
+        let node = &tree
+            .nodes
+            .iter()
+            .find(|(node_id, _)| *node_id == id)
+            .unwrap()
+            .1;
+        assert_eq!(node.value(), Some(nvidia), "read out as shown");
+
+        // An external card chosen before and unplugged since.
+        app.settings.gpu = Some("10de:2204@0000:05:00.0".into());
+        let painted = view_frame(&ctx, &mut app, vec![], App::frame_ui);
+        sidebar_text(&painted, "NVIDIA GPU at 05:00.0, not connected");
+        app.apply(Action::SetGpu(None), &ctx);
+        assert_eq!(app.settings.gpu, None);
+        app.backend.shutdown();
+    }
+
+    /// Only Linux lets Spotifast choose its graphics card, so Settings
+    /// offers none elsewhere, whatever cards a list might hold.
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn settings_offers_no_graphics_card_where_the_system_chooses() {
+        let (ctx, mut app) = accessible_app("graphics-card-elsewhere");
+        app.open(Page::Settings);
+        ctx.data_mut(|data| {
+            data.insert_temp(
+                egui::Id::unique("settings-filter"),
+                "Appearance".to_string(),
+            )
+        });
+        for _ in 0..3 {
+            view_frame(&ctx, &mut app, vec![], App::frame_ui);
+        }
+        let painted = view_frame(&ctx, &mut app, vec![], App::frame_ui);
+        assert!(painted.iter().all(|(text, _)| text != "Graphics card"));
+        assert!(
+            !app.actions
+                .iter()
+                .any(|action| matches!(action, Action::ListGpus)),
+            "nothing is listed"
+        );
+        app.backend.shutdown();
     }
 
     #[test]

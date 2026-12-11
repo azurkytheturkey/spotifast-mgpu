@@ -484,7 +484,15 @@ pub(crate) fn run() -> eframe::Result<()> {
     {
         log::warn!("unable to set the Dock icon: {error}");
     }
-    let mut settings = settings::Settings::load(&dirs.settings_file());
+    let settings_file = dirs.settings_file();
+    let mut settings = settings::Settings::load(&settings_file);
+    // The OpenGL drivers learn which graphics card to draw on from the
+    // environment when the first window opens, and MilkDrop's children
+    // inherit it, so the card chosen in Settings goes there first.
+    // SAFETY: no other thread touches the environment yet. The only one is
+    // fastframe-instance's listener, which waits on its socket; the app's
+    // threads, the emoji font search and the windows all start below.
+    let steered = unsafe { spotifast::gpu::steer(settings.gpu.as_deref()) };
     // An update an earlier run downloaded installs now, before anything
     // opens, when it installs on its own. The helper relaunches the new
     // version with this launch's link and options; it shows the window,
@@ -642,7 +650,10 @@ pub(crate) fn run() -> eframe::Result<()> {
     // asked for, a wake, or a menu item chosen; its sleep serves AppKit's
     // loop on macOS, so the menu-bar item answers meanwhile.
     let shell = fastframe_shell::Shell::new(app, &waker).start_hidden(start_hidden);
-    shell.run(|lease| {
+    // Whether a window has opened in this run, which tells a card chosen in
+    // Settings that cannot draw from any other failure to open one.
+    let opened = std::rc::Rc::new(std::cell::Cell::new(false));
+    let result = shell.run(|lease| {
         #[cfg(windows)]
         let creator_waker = waker.clone();
         #[cfg(feature = "demo")]
@@ -676,23 +687,33 @@ pub(crate) fn run() -> eframe::Result<()> {
         // fastframe-graphics says why in a native dialog rather than letting
         // the app quit without a word.
         let mut options = Some(options);
+        let card_failed = steered && !opened.get();
+        let creator_opened = std::rc::Rc::clone(&opened);
         let mut creator: Option<eframe::AppCreator<'_>> = Some(Box::new(move |cc| {
-            if let Some(gl) = &cc.gl {
+            creator_opened.set(true);
+            let renderer = cc.gl.as_ref().map(|gl| {
                 use eframe::glow::HasContext;
                 // eframe has made this window's GL context current
                 // before calling the app creator. These identify the
                 // renderer actually selected, which may differ from
                 // the listed GPU.
-                unsafe {
-                    log::info!(
-                        "OpenGL renderer: {}; vendor: {}; version: {}",
+                let (renderer, vendor, version) = unsafe {
+                    (
                         gl.get_parameter_string(eframe::glow::RENDERER),
                         gl.get_parameter_string(eframe::glow::VENDOR),
-                        gl.get_parameter_string(eframe::glow::VERSION)
-                    );
-                }
-            }
+                        gl.get_parameter_string(eframe::glow::VERSION),
+                    )
+                };
+                log::info!("OpenGL renderer: {renderer}; vendor: {vendor}; version: {version}");
+                renderer
+            });
             let mut app = lease.take(&cc.egui_ctx);
+            // Settings names the card that draws. The environment that chose
+            // it holds for the whole run, so the first window's answer
+            // stands, and a demo's sample stays.
+            if app.renderer.is_none() {
+                app.renderer = renderer;
+            }
             // Built once per window, before the first frame; the
             // handler wakes the loop so a menu pick is not held until
             // the next repaint.
@@ -757,13 +778,38 @@ pub(crate) fn run() -> eframe::Result<()> {
         }));
         fastframe_graphics::Graphics::new("Spotifast")
             .help(spotifast::window::DOWNLOAD_PAGE)
-            .dialog(move |trouble| spotifast::window::no_window_dialog(locale, trouble))
+            .dialog(move |trouble| {
+                if card_failed {
+                    spotifast::window::chosen_card_dialog(locale, trouble)
+                } else {
+                    spotifast::window::no_window_dialog(locale, trouble)
+                }
+            })
             .run_native(
                 || options.take().expect("one try opens the window"),
                 || creator.take().expect("one try opens the window"),
             )
             .inspect_err(|error| log::error!("Native window failed: {error}"))
-    })
+    });
+    // The first window could not open on the card chosen in Settings, and
+    // the dialog said Spotifast goes back to the system's choice: the next
+    // start would set the card again and fail the same way. This is the UI
+    // thread, where fastframe-file will not wait for the disk, and nothing
+    // else runs now, so the write takes a thread of its own.
+    if result.is_err() && steered && !opened.get() {
+        let forgotten = std::thread::spawn(move || settings::Settings::forget_gpu(&settings_file))
+            .join()
+            .unwrap_or_else(|_| Err(std::io::Error::other("the thread panicked")));
+        match forgotten {
+            Ok(()) => log::warn!(
+                "the graphics card chosen in Settings could not open the window; the next start draws on the system's choice"
+            ),
+            Err(error) => {
+                log::warn!("unable to forget the graphics card chosen in Settings: {error}")
+            }
+        }
+    }
+    result
 }
 
 /// The Winamp mini player's window, when that is the window to open.

@@ -184,13 +184,28 @@ struct DeviceContext {
     _context: glutin::api::egl::context::PossiblyCurrentContext,
 }
 
-/// Tries every graphics device, real ones first, for an OpenGL context of
-/// the version projectM needs.
+/// Tries every graphics device for an OpenGL context of the version
+/// projectM needs: first the card the environment points the drivers at,
+/// which is the one chosen in Settings (`crate::gpu::chosen_nodes`), then
+/// real ones before software.
 #[cfg(target_os = "linux")]
 fn device_context() -> Option<DeviceContext> {
     use glutin::api::egl::device::Device;
+    let chosen = crate::gpu::chosen_nodes();
     let mut devices: Vec<Device> = Device::query_devices().ok()?.collect();
-    devices.sort_by_key(|device| device.extensions().contains("EGL_MESA_device_software"));
+    devices.sort_by_key(|device| {
+        let is_chosen = [
+            device.drm_render_device_node_path(),
+            device.drm_device_node_path(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|node| chosen.iter().any(|path| path == node));
+        (
+            !is_chosen,
+            device.extensions().contains("EGL_MESA_device_software"),
+        )
+    });
     devices.iter().find_map(|device| {
         on_device(device)
             .map_err(|error| eprintln!("MilkDrop: a device refused: {error}"))
